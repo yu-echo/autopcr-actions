@@ -122,7 +122,7 @@ def summarize_result(path):
     lines = []
     if interesting:
         for st, name, log in interesting[:20]:
-            icon = {'成功': '✅', '警告': '⚠️', '错误': '❌'}.get(st, '•')
+            icon = {'成功': '✅', '警告': '⚠️', '错误': '❌', '致命': '❌'}.get(st, '•')
             lines.append(f'{icon} {name}：{log[:70]}')
 
     warned = [r for r in rows if r[0] == '警告']
@@ -201,7 +201,29 @@ def load_task_config():
     return None, None
 
 
+
+def install_captcha_retry():
+    """远程 geetest 农场偶尔抽风：上游 remoteValidator 吞掉所有异常直接返回 None，
+    登录拿到 None 就抛 TypeError。这里把它包一层：最多试 4 轮，间隔渐长。"""
+    from autopcr.core import sdkclient as _sdkclient
+    from autopcr.sdk import validator as _validator
+
+    async def _retry():
+        for i in range(4):
+            info = await _validator.remoteValidator()
+            if info:
+                return info
+            print(f'[验证码] 远程验证第 {i + 1} 轮没拿到结果，重试...', flush=True)
+            await asyncio.sleep(5 + i * 5)
+        return None
+
+    defaults = tuple(_sdkclient.sdkclient.__init__.__defaults__ or ())
+    _sdkclient.sdkclient.__init__.__defaults__ = (_retry,) + defaults[1:]
+
+
 async def main():
+    install_captcha_retry()
+
     # ---- 参数校验 ----
     missing = [k for k, v in (('AUTOPCR_QID', QID), ('BILI_USERNAME', BILI_USER),
                               ('BILI_PASSWORD', BILI_PASS)) if not v]
@@ -338,7 +360,13 @@ async def main():
     for line in info['lines']:
         print('  ' + line)
 
-    title = '⚠️ autopcr 日常完成（有提醒）' if info['has_warn'] else '✅ autopcr 日常完成'
+    failed = [l for l in info['lines'] if l.startswith('❌')]
+    if failed:
+        title = '❌ autopcr 日常未完成'
+    elif info['has_warn']:
+        title = '⚠️ autopcr 日常完成（有提醒）'
+    else:
+        title = '✅ autopcr 日常完成'
     body = [f"共 {info['total']} 项任务：{info['stat']}", '']
     if info['warn_lines']:
         body.append('⚠️ 需要注意：')
@@ -350,9 +378,9 @@ async def main():
     body.append(env_footer())
     push(title, '\n'.join(body))
 
-    # 有错误项则以非零码退出，避免「绿色勾掩盖失败」
-    if any(l.startswith('❌') for l in info['lines']):
-        print('[退出] 存在失败项，返回码 1')
+    # 有错误项/致命项则以非零码退出，避免「绿色勾掩盖失败」
+    if failed:
+        print(f'[退出] 存在失败项（{len(failed)}），返回码 1')
         sys.exit(1)
 
 
