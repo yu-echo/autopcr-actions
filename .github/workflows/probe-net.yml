@@ -1,0 +1,15 @@
+name: probe-net
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: probe
+        run: |
+          echo "--- DNS"
+          getent hosts pcrd.tencentbot.top || true
+          echo "--- renew"
+          curl -sS -m 25 -w "\nHTTP %{http_code} t=%{time_total}\n" -H "User-Agent: autopcr/1.0.0" https://pcrd.tencentbot.top/geetest_renew || echo "curl failed: $?"
+          echo "--- bsgamesdk rsa"
+          curl -sS -m 25 -w "\nHTTP %{http_code} t=%{time_total}\n" -o /dev/null "https://line1-sdk-center-login-sh.biligame.net/api/client/rsa" || echo "curl failed: $?"
