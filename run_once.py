@@ -213,8 +213,16 @@ def install_captcha_retry():
             info = await _validator.remoteValidator()
             if info:
                 return info
-            print(f'[验证码] 远程验证第 {i + 1} 轮没拿到结果，重试...', flush=True)
-            await asyncio.sleep(5 + i * 5)
+            print(f'[验证码] 远程农场第 {i + 1} 轮没拿到结果，重试...', flush=True)
+            await asyncio.sleep(4 + i * 4)
+        # 远程农场排队爆了：改用上游自带的本地 gtlv 识别兜底
+        try:
+            print('[验证码] 远程农场失败，改用本地 gtlv 识别...', flush=True)
+            info = await _validator.localValidator()
+            if info:
+                return info
+        except Exception as e:
+            print(f'[验证码] 本地识别也失败: {type(e).__name__}: {e}', flush=True)
         return None
 
     defaults = tuple(_sdkclient.sdkclient.__init__.__defaults__ or ())
